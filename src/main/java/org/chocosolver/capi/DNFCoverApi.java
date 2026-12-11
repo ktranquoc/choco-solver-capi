@@ -8,6 +8,7 @@ import croacq.learn.PropDominance;
 import croacq.learn.PropExclusionBound;
 import croacq.learn.PropExtensionBound;
 import croacq.learn.SearchKind;
+import croacq.snacq.PropBlockCovers;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.constraints.Constraint;
 import org.chocosolver.solver.variables.BoolVar;
@@ -18,6 +19,8 @@ import org.graalvm.nativeimage.ObjectHandles;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
 import org.graalvm.nativeimage.c.type.CCharPointer;
 import org.graalvm.nativeimage.c.type.CTypeConversion;
+
+import java.math.BigInteger;
 
 /**
  * C entry points to the Java DNFCover constraint (package {@code croacq.cover}) and to the propagators and search of
@@ -166,5 +169,36 @@ public class DNFCoverApi {
         DNFCover.Vars x = new DNFCover.Vars(theta, active, pos, neg, posRule, negRule);
         k.install(model, x, seed, data, fnWeight, fpWeight, literalWeight);
         return 1;
+    }
+
+    /**
+     * Native {@code PropBlockCovers} (committee and disagreement searches of SnAcq). {@code spec}: the mask, then
+     * the blocked covers, as hexadecimal integers separated by spaces (bit e = example e); the mask {@code -} for
+     * none.
+     */
+    @CEntryPoint(name = Constants.METHOD_PREFIX + API_PREFIX + "block_covers")
+    public static ObjectHandle blockCovers(IsolateThread thread, ObjectHandle dataHandle, ObjectHandle thetaHandle,
+                                           ObjectHandle activeHandle, CCharPointer spec) {
+        CoverData data = globalHandles.get(dataHandle);
+        IntVar[][] theta = globalHandles.get(thetaHandle);
+        IntVar[] active = globalHandles.get(activeHandle);
+        String[] tok = CTypeConversion.toJavaString(spec).trim().split("\\s+");
+        int w = data.nbWords();
+        long[] mask = tok[0].equals("-") ? null : words(tok[0], w);
+        long[][] blocked = new long[tok.length - 1][];
+        for (int i = 1; i < tok.length; i++) {
+            blocked[i - 1] = words(tok[i], w);
+        }
+        return globalHandles.create(new Constraint("BlockCovers",
+                new PropBlockCovers(data, theta, active, blocked, mask)));
+    }
+
+    private static long[] words(String hex, int w) {
+        BigInteger x = new BigInteger(hex, 16);
+        long[] out = new long[w];
+        for (int i = 0; i < w; i++) {
+            out[i] = x.shiftRight(64 * i).longValue();
+        }
+        return out;
     }
 }
