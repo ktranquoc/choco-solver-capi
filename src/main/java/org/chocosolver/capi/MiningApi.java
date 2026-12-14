@@ -12,6 +12,7 @@ import io.gitlab.chaver.mining.patterns.measure.compute.MaxValComputer;
 import io.gitlab.chaver.mining.patterns.measure.compute.MeanValComputer;
 import io.gitlab.chaver.mining.patterns.measure.compute.MeasureComputer;
 import io.gitlab.chaver.mining.patterns.measure.compute.MinValComputer;
+import io.gitlab.chaver.mining.patterns.search.loop.monitors.SkylineMonitor;
 import io.gitlab.chaver.mining.patterns.search.strategy.selectors.variables.MinCov;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.constraints.Constraint;
@@ -130,5 +131,46 @@ public class MiningApi {
         BoolVar[] items = globalHandles.get(itemsHandle);
         model.getSolver().setSearch(Search.intVarSearch(new MinCov(model, db), new IntDomainMin(), items));
         return 1;
+    }
+
+    /**
+     * The skypattern monitor: a Pareto maximizer of {@code objectives}, posted and plugged on the model of the items;
+     * each archived point also records the values of {@code record} and the indices of the items set to 1.
+     */
+    @CEntryPoint(name = Constants.METHOD_PREFIX + API_PREFIX + "skyline")
+    public static ObjectHandle skyline(IsolateThread thread, ObjectHandle objHandle, ObjectHandle recordHandle,
+                                       ObjectHandle itemsHandle, int strict) {
+        IntVar[] obj = globalHandles.get(objHandle);
+        IntVar[] record = globalHandles.get(recordHandle);
+        BoolVar[] items = globalHandles.get(itemsHandle);
+        Model model = items[0].getModel();
+        SkylineMonitor m = new SkylineMonitor(obj, record, items, strict != 0);
+        model.post(new Constraint("Pareto", m));
+        model.getSolver().plugMonitor(m);
+        return globalHandles.create(m);
+    }
+
+    /** Number of archived points. */
+    @CEntryPoint(name = Constants.METHOD_PREFIX + API_PREFIX + "skyline_size")
+    public static int skylineSize(IsolateThread thread, ObjectHandle h) {
+        return ((SkylineMonitor) globalHandles.get(h)).getArchive().size();
+    }
+
+    /** Number of items of archived point i. */
+    @CEntryPoint(name = Constants.METHOD_PREFIX + API_PREFIX + "skyline_nb_items")
+    public static int skylineNbItems(IsolateThread thread, ObjectHandle h, int i) {
+        return ((SkylineMonitor) globalHandles.get(h)).getArchive().get(i).items.length;
+    }
+
+    /** Index (in the item variables) of item j of archived point i. */
+    @CEntryPoint(name = Constants.METHOD_PREFIX + API_PREFIX + "skyline_item")
+    public static int skylineItem(IsolateThread thread, ObjectHandle h, int i, int j) {
+        return ((SkylineMonitor) globalHandles.get(h)).getArchive().get(i).items[j];
+    }
+
+    /** Value of recorded variable k for archived point i. */
+    @CEntryPoint(name = Constants.METHOD_PREFIX + API_PREFIX + "skyline_value")
+    public static int skylineValue(IsolateThread thread, ObjectHandle h, int i, int k) {
+        return ((SkylineMonitor) globalHandles.get(h)).getArchive().get(i).record[k];
     }
 }
